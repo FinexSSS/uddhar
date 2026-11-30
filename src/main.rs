@@ -135,6 +135,7 @@ fn list() -> Result<()> {
     bail!("listing drives is Windows-only for now; on Linux use `lsblk` and pass the device, like /dev/sdb")
 }
 
+#[cfg(windows)]
 fn truncate(s: &str, n: usize) -> String {
     if s.chars().count() <= n { s.to_string() } else { s.chars().take(n - 1).chain(Some('…')).collect() }
 }
