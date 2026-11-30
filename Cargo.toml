@@ -13,6 +13,11 @@ categories = ["command-line-utilities", "filesystem"]
 name = "uddhar"
 path = "src/main.rs"
 
+[workspace]
+members = [".", "gui"]
+# `cargo build` and `cargo test` cover the library and command line; the app is built with -p uddhar-gui.
+default-members = ["."]
+
 [dependencies]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }

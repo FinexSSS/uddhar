@@ -14,8 +14,8 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_IO_PENDING, GENERIC_READ, GetLastError, HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    CreateFileW, FILE_FLAG_NO_BUFFERING, FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE, GetLogicalDrives,
-    GetVolumeInformationW, OPEN_EXISTING, ReadFile,
+    CreateFileW, FILE_FLAG_NO_BUFFERING, FILE_FLAG_OVERLAPPED, FILE_SHARE_READ, FILE_SHARE_WRITE, GetDiskFreeSpaceExW,
+    GetLogicalDrives, GetVolumeInformationW, OPEN_EXISTING, ReadFile,
 };
 use windows_sys::Win32::System::IO::{CancelIoEx, DeviceIoControl, GetOverlappedResultEx, OVERLAPPED};
 use windows_sys::Win32::System::Threading::CreateEventW;
@@ -173,6 +173,14 @@ fn volume_label(letter: char) -> String {
     }
     let end = label.iter().position(|&c| c == 0).unwrap_or(label.len());
     String::from_utf16_lossy(&label[..end])
+}
+
+/// Free space, in bytes, on the volume holding `path` (which must exist).
+pub fn free_space(path: &std::path::Path) -> io::Result<u64> {
+    let name = wide(&path.to_string_lossy());
+    let mut free = 0u64;
+    let ok = unsafe { GetDiskFreeSpaceExW(name.as_ptr(), &mut free, null_mut(), null_mut()) };
+    if ok == 0 { Err(io::Error::last_os_error()) } else { Ok(free) }
 }
 
 /// The physical drive a drive letter lives on.
@@ -367,5 +375,6 @@ mod tests {
         let drives = list_drives();
         assert!(!drives.is_empty());
         assert!(drives.iter().any(|d| d.size.is_some_and(|s| s > 0)));
+        assert!(free_space(&std::env::temp_dir()).unwrap() > 0);
     }
 }

@@ -28,16 +28,38 @@ jobs:
 
   windows-build:
     needs: test
-    if: github.event_name == 'push'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --release --locked
+      - run: cargo clippy -p uddhar-gui --locked -- -D warnings
+      - run: cargo build --release --locked --workspace
       - name: List the runner's drives
         run: ./target/release/uddhar.exe list
+      - name: Screenshot the app rescuing a simulated failing card
+        shell: pwsh
+        run: |
+          $app = Start-Process -FilePath target/release/uddhar-app.exe -ArgumentList '--demo' -PassThru
+          Start-Sleep -Seconds 12
+          if ($app.HasExited) { throw "the app exited with code $($app.ExitCode)" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+          $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+          $bitmap.Save("$PWD/app-demo.png", [System.Drawing.Imaging.ImageFormat]::Png)
+          Stop-Process -Id $app.Id -Force
       - uses: actions/upload-artifact@v7
         with:
+          name: app-screenshot
+          path: app-demo.png
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
           name: uddhar-windows-x64
-          path: target/release/uddhar.exe
+          path: |
+            target/release/uddhar.exe
+            target/release/uddhar-app.exe

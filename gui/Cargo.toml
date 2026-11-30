@@ -1,0 +1,19 @@
+[package]
+name = "uddhar-gui"
+version = "0.1.0"
+edition = "2024"
+description = "Desktop app for uddhar: rescue photos and videos from a failing card in a few clicks"
+publish = false
+
+[[bin]]
+name = "uddhar-app"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1.0.105"
+eframe = { version = "0.37.0", default-features = false, features = ["default_fonts", "wgpu"] }
+rfd = "0.18.0"
+uddhar = { path = ".." }
+
+[build-dependencies]
+embed-manifest = "1.5.1"

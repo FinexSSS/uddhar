@@ -211,6 +211,34 @@ impl Map {
         self.blocks.splice(lo..lo, merged);
     }
 
+    /// The map squeezed into `cells` equal parts, each showing the worst status inside it (bad,
+    /// then failed but not finished, then not tried, then read). For drawing a block map.
+    pub fn overview(&self, cells: usize) -> Vec<Status> {
+        let rank = |s: Status| match s {
+            Status::Finished => 0,
+            Status::NonTried => 1,
+            Status::NonTrimmed | Status::NonScraped => 2,
+            Status::BadSector => 3,
+        };
+        let size = self.size();
+        let mut out = vec![Status::Finished; cells];
+        if size == 0 || cells == 0 {
+            return out;
+        }
+        let cell_of = |pos: u64| ((pos as u128 * cells as u128) / size as u128) as usize;
+        for b in &self.blocks {
+            if b.status == Status::Finished {
+                continue;
+            }
+            for slot in &mut out[cell_of(b.pos)..=cell_of(b.end() - 1)] {
+                if rank(b.status) > rank(*slot) {
+                    *slot = b.status;
+                }
+            }
+        }
+        out
+    }
+
     /// Blocks with `status`, in order. A snapshot: changing the map does not affect it.
     pub fn blocks_with(&self, status: Status) -> Vec<Block> {
         self.blocks.iter().copied().filter(|b| b.status == status).collect()
@@ -407,6 +435,20 @@ mod tests {
             map.statuses_in(450, 200).collect::<Vec<_>>(),
             vec![Status::Finished, Status::NonTried, Status::BadSector]
         );
+    }
+
+    #[test]
+    fn the_overview_shows_the_worst_status_in_each_cell() {
+        let mut map = Map::new(1000);
+        map.set(0, 600, Status::Finished);
+        map.set(150, 1, Status::BadSector); // one bad byte still marks its whole cell
+        map.set(600, 100, Status::NonScraped);
+        let cells = map.overview(10);
+        assert_eq!(cells[0], Status::Finished);
+        assert_eq!(cells[1], Status::BadSector);
+        assert_eq!(cells[6], Status::NonScraped);
+        assert_eq!(cells[9], Status::NonTried);
+        assert_eq!(Map::new(0).overview(4), vec![Status::Finished; 4]);
     }
 
     #[test]

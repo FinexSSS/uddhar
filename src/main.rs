@@ -1,4 +1,4 @@
-use std::fs::{self, OpenOptions};
+use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -8,10 +8,10 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 
-use uddhar::device::{FileSource, Source};
 use uddhar::mapfile::{Map, Status};
 use uddhar::recover::{self, Recovered};
 use uddhar::rescue::{self, Control, Event, Observer, Options, Outcome};
+use uddhar::session::{self, check_not_same_drive, human, open_source};
 
 /// Rescue photos and videos from failing SD cards and USB drives.
 ///
@@ -140,79 +140,6 @@ fn truncate(s: &str, n: usize) -> String {
     if s.chars().count() <= n { s.to_string() } else { s.chars().take(n - 1).chain(Some('…')).collect() }
 }
 
-/// What the user typed, resolved to something readable.
-struct Opened {
-    source: Box<dyn Source>,
-    label: String,
-    /// Physical drive number, when the source is a drive.
-    #[cfg_attr(not(windows), allow(dead_code))]
-    drive: Option<u32>,
-}
-
-#[cfg(windows)]
-fn open_source(spec: &str, timeout: Duration) -> Result<Opened> {
-    use uddhar::windows::{RawDevice, drive_of_letter};
-    let s = spec.trim().trim_start_matches(r"\\.\");
-    let letter = match s.as_bytes() {
-        [c] | [c, b':'] | [c, b':', b'\\'] if c.is_ascii_alphabetic() => Some(c.to_ascii_uppercase() as char),
-        _ => None,
-    };
-    let number = if let Some(letter) = letter {
-        Some(drive_of_letter(letter).with_context(|| format!("no drive {letter}:"))?)
-    } else {
-        let lower = s.to_ascii_lowercase();
-        lower.strip_prefix("physicaldrive").or_else(|| lower.strip_prefix("disk")).and_then(|n| n.parse().ok())
-    };
-    match number {
-        Some(n) => {
-            let path = format!(r"\\.\PhysicalDrive{n}");
-            let dev = RawDevice::open(&path, timeout).map_err(|e| {
-                if e.raw_os_error() == Some(5) {
-                    anyhow::anyhow!(
-                        "reading a drive directly needs an administrator terminal \
-                         (right-click Terminal and choose \"Run as administrator\")"
-                    )
-                } else {
-                    anyhow::Error::new(e).context(format!("cannot open {path}"))
-                }
-            })?;
-            Ok(Opened { source: Box::new(dev), label: format!("PhysicalDrive{n}"), drive: Some(n) })
-        }
-        None => open_file(spec),
-    }
-}
-
-#[cfg(not(windows))]
-fn open_source(spec: &str, _timeout: Duration) -> Result<Opened> {
-    open_file(spec)
-}
-
-fn open_file(spec: &str) -> Result<Opened> {
-    let src = FileSource::open(Path::new(spec)).with_context(|| format!("cannot open {spec}"))?;
-    Ok(Opened { source: Box::new(src), label: spec.to_string(), drive: None })
-}
-
-/// Refuse to write the image onto the drive being rescued.
-#[cfg(windows)]
-fn check_not_same_drive(opened: &Opened, image: &Path) -> Result<()> {
-    let Some(source) = opened.drive else { return Ok(()) };
-    let dir = image.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let full = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-    let text = full.to_string_lossy();
-    let letter = text.trim_start_matches(r"\\?\").chars().next().filter(char::is_ascii_alphabetic);
-    if let Some(letter) = letter {
-        if uddhar::windows::drive_of_letter(letter).ok() == Some(source) {
-            bail!("{} is on the drive being rescued; save the image to another drive", image.display());
-        }
-    }
-    Ok(())
-}
-
-#[cfg(not(windows))]
-fn check_not_same_drive(_: &Opened, _: &Path) -> Result<()> {
-    Ok(())
-}
-
 fn image_drive(spec: &str, image: &Path, map_path: &Path, args: &RescueArgs) -> Result<Outcome> {
     let mut opened = open_source(spec, Duration::from_secs(args.timeout.max(1)))?;
     check_not_same_drive(&opened, image)?;
@@ -221,37 +148,11 @@ fn image_drive(spec: &str, image: &Path, map_path: &Path, args: &RescueArgs) -> 
         bail!("{} is empty or has no card in it", opened.label);
     }
 
-    let mut map = if map_path.exists() {
-        let text = fs::read_to_string(map_path).with_context(|| format!("cannot read {}", map_path.display()))?;
-        let map = Map::parse(&text).with_context(|| format!("{} is not a valid map", map_path.display()))?;
-        if map.size() != size {
-            bail!("{} describes {} but {} is {}", map_path.display(), human(map.size()), opened.label, human(size));
-        }
+    let (mut map, resumed) = session::load_or_new_map(map_path, image, size, &opened.label)?;
+    if resumed {
         println!("Continuing from {} ({} rescued so far).", map_path.display(), human(map.total(Status::Finished)));
-        map
-    } else {
-        if image.exists() {
-            bail!(
-                "{} exists but its map {} does not; move the image away or pass --map",
-                image.display(),
-                map_path.display()
-            );
-        }
-        Map::new(size)
-    };
-
-    let mut file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(image)
-        .with_context(|| format!("cannot create {}", image.display()))?;
-    if file.metadata()?.len() < size {
-        file.set_len(size).with_context(|| {
-            format!("cannot make {} {} long (is there enough space?)", image.display(), human(size))
-        })?;
     }
+    let mut file = session::open_image(image, size)?;
 
     let stop = Arc::new(AtomicBool::new(false));
     {
@@ -265,11 +166,8 @@ fn image_drive(spec: &str, image: &Path, map_path: &Path, args: &RescueArgs) -> 
         image.display()
     );
 
-    let header = vec![
-        format!("Mapfile. Created by uddhar {}", env!("CARGO_PKG_VERSION")),
-        format!("Command line: {}", std::env::args().collect::<Vec<_>>().join(" ")),
-    ];
-    let mut progress = Progress::new(map_path, header.clone(), stop);
+    let header = session::map_header(&std::env::args().collect::<Vec<_>>().join(" "));
+    let mut progress = Progress::new(map_path, header, stop);
     let options = Options { retry_passes: args.retries, ..Options::default() };
     let outcome = rescue::run(opened.source.as_mut(), &mut file, &mut map, &options, &mut progress)?;
     progress.save(&map)?;
@@ -324,13 +222,8 @@ impl Progress {
         }
     }
 
-    /// Write the map atomically: a crash mid-write must not lose the previous one.
     fn save(&mut self, map: &Map) -> Result<()> {
-        let mut header = self.header.clone();
-        header.push(format!("Status: {} (pass {})", map.phase.describe(), map.pass));
-        let tmp = self.map_path.with_extension("map.tmp");
-        fs::write(&tmp, map.to_text(&header)).with_context(|| format!("cannot write {}", tmp.display()))?;
-        fs::rename(&tmp, &self.map_path).with_context(|| format!("cannot write {}", self.map_path.display()))?;
+        session::save_map(&self.map_path, map, &self.header)?;
         self.last_save = Instant::now();
         Ok(())
     }
@@ -407,18 +300,6 @@ fn summarize(saved: &[Recovered], out: &Path, have_map: bool) {
         println!("{damaged} of them {why} and may show grey or missing parts; see report.csv.");
     }
     println!("Saved in {}", out.display());
-}
-
-/// Decimal units, like file managers show.
-fn human(bytes: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "kB", "MB", "GB", "TB"];
-    let mut v = bytes as f64;
-    let mut unit = 0;
-    while v >= 1000.0 && unit < UNITS.len() - 1 {
-        v /= 1000.0;
-        unit += 1;
-    }
-    if unit == 0 { format!("{bytes} B") } else { format!("{v:.1} {}", UNITS[unit]) }
 }
 
 fn clock(d: Duration) -> String {

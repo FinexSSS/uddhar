@@ -9,6 +9,7 @@ pub mod device;
 pub mod mapfile;
 pub mod recover;
 pub mod rescue;
+pub mod session;
 pub mod sim;
 #[cfg(windows)]
 pub mod windows;
