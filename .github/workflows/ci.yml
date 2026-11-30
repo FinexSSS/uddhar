@@ -39,23 +39,46 @@ jobs:
       - run: cargo build --release --locked --workspace
       - name: List the runner's drives
         run: ./target/release/uddhar.exe list
-      - name: Screenshot the app rescuing a simulated failing card
+      - name: Screenshot the app (start screen, a simulated rescue, its end)
         shell: pwsh
         run: |
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @'
+          using System; using System.Runtime.InteropServices;
+          public static class Win {
+              [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+              [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+              [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int hh, bool repaint);
+              [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+          }
+          '@
+          function Shot($app, $file) {
+              if ($app.HasExited) { throw "the app exited with code $($app.ExitCode)" }
+              $app.Refresh()
+              $h = $app.MainWindowHandle
+              [Win]::MoveWindow($h, 0, 0, 1000, 712, $true) | Out-Null
+              [Win]::SetForegroundWindow($h) | Out-Null
+              Start-Sleep -Milliseconds 900
+              $r = New-Object Win+RECT
+              [Win]::GetWindowRect($h, [ref]$r) | Out-Null
+              $bitmap = New-Object System.Drawing.Bitmap ($r.Right - $r.Left), ($r.Bottom - $r.Top)
+              [System.Drawing.Graphics]::FromImage($bitmap).CopyFromScreen($r.Left, $r.Top, 0, 0, $bitmap.Size)
+              $bitmap.Save("$PWD/$file", [System.Drawing.Imaging.ImageFormat]::Png)
+          }
+          $app = Start-Process -FilePath target/release/uddhar-app.exe -PassThru
+          Start-Sleep -Seconds 6
+          Shot $app "app-choose.png"
+          Stop-Process -Id $app.Id -Force
           $app = Start-Process -FilePath target/release/uddhar-app.exe -ArgumentList '--demo' -PassThru
-          Start-Sleep -Seconds 12
-          if ($app.HasExited) { throw "the app exited with code $($app.ExitCode)" }
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-          $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-          $bitmap.Save("$PWD/app-demo.png", [System.Drawing.Imaging.ImageFormat]::Png)
+          Start-Sleep -Seconds 4
+          Shot $app "app-rescue.png"
+          Start-Sleep -Seconds 40
+          Shot $app "app-done.png"
           Stop-Process -Id $app.Id -Force
       - uses: actions/upload-artifact@v7
         with:
-          name: app-screenshot
-          path: app-demo.png
+          name: app-screenshots
+          path: app-*.png
       - if: github.event_name == 'push'
         uses: actions/upload-artifact@v7
         with:
