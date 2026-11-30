@@ -352,13 +352,13 @@ mod app {
             });
             let need = self.selected.and_then(|n| self.drives.iter().find(|d| d.number == n)).and_then(|d| d.size);
             let existing = Path::new(self.folder.trim()).ancestors().find(|p| p.exists()).map(Path::to_path_buf);
-            if let (Some(need), Some(dir)) = (need, existing) {
-                if let Ok(free) = free_space(&dir) {
-                    let enough = free > need + (need / 20);
-                    let text =
-                        format!("Needs about {} (a copy of the whole card). Free there: {}.", human(need), human(free));
-                    ui.label(if enough { RichText::new(text).weak() } else { RichText::new(text).color(RED) });
-                }
+            if let (Some(need), Some(dir)) = (need, existing)
+                && let Ok(free) = free_space(&dir)
+            {
+                let enough = free > need + (need / 20);
+                let text =
+                    format!("Needs about {} (a copy of the whole card). Free there: {}.", human(need), human(free));
+                ui.label(if enough { RichText::new(text).weak() } else { RichText::new(text).color(RED) });
             }
             ui.label(RichText::new("Pick a folder on another drive. The card is only read, never written.").weak());
 
