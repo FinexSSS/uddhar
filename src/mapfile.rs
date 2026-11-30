@@ -158,6 +158,18 @@ impl Map {
         self.statuses_in(pos, size).all(|s| s == Status::Finished)
     }
 
+    /// Bytes in `pos..pos + size` that were not read successfully.
+    pub fn unfinished_in(&self, pos: u64, size: u64) -> u64 {
+        let end = (pos + size).min(self.size());
+        let start = self.index_of(pos).unwrap_or(self.blocks.len());
+        self.blocks[start..]
+            .iter()
+            .take_while(|b| b.pos < end)
+            .filter(|b| b.status != Status::Finished)
+            .map(|b| b.end().min(end) - b.pos.max(pos))
+            .sum()
+    }
+
     /// The statuses of the blocks overlapping `pos..pos + size`.
     pub fn statuses_in(&self, pos: u64, size: u64) -> impl Iterator<Item = Status> + '_ {
         let end = (pos + size).min(self.size());
@@ -387,6 +399,9 @@ mod tests {
         assert!(map.is_finished(0, 500));
         assert!(!map.is_finished(400, 200));
         assert_eq!(map.block_at(650).unwrap().status, Status::BadSector);
+        assert_eq!(map.unfinished_in(450, 200), 150);
+        assert_eq!(map.unfinished_in(0, 500), 0);
+        assert_eq!(map.unfinished_in(650, 10_000), 350);
         assert!(map.block_at(1000).is_none());
         assert_eq!(
             map.statuses_in(450, 200).collect::<Vec<_>>(),

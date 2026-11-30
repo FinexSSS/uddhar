@@ -61,9 +61,12 @@ pub struct FileSource {
 }
 
 impl FileSource {
+    /// Open an image file, or a block device such as `/dev/sdb` on Linux.
     pub fn open(path: &std::path::Path) -> io::Result<Self> {
-        let file = File::open(path)?;
-        let size = file.metadata()?.len();
+        use std::io::{Seek, SeekFrom};
+        let mut file = File::open(path)?;
+        // Seeking to the end gives the size of block devices too, where metadata says 0.
+        let size = file.seek(SeekFrom::End(0))?;
         Ok(FileSource { file, size, sector: 512 })
     }
 }
@@ -76,7 +79,17 @@ impl Source for FileSource {
         self.sector
     }
     fn read_at(&mut self, pos: u64, buf: &mut [u8]) -> Result<(), ReadError> {
-        read_exact_at(&self.file, pos, buf).map_err(|_| ReadError::Bad)
+        read_exact_at(&self.file, pos, buf).map_err(|e| classify(&e))
+    }
+}
+
+/// Tell a device that went away from a sector that could not be read.
+fn classify(e: &io::Error) -> ReadError {
+    // Linux: ENXIO, ENODEV, ENOMEDIUM. Windows: not ready, device gone, media changed or removed.
+    const GONE: &[i32] = if cfg!(windows) { &[21, 55, 433, 1110, 1112, 1167] } else { &[6, 19, 123] };
+    match e.raw_os_error() {
+        Some(code) if GONE.contains(&code) => ReadError::Gone,
+        _ => ReadError::Bad,
     }
 }
 

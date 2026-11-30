@@ -108,27 +108,47 @@ pub struct Found {
 const MAX_IMAGE: u64 = 256 << 20;
 const MAX_MEDIA: u64 = 1 << 40;
 
-/// Scan `src` for files starting at multiples of `align` bytes.
-pub fn scan<S: ImageBytes + ?Sized>(src: &S, align: u64, mut on_found: impl FnMut(Found)) -> io::Result<()> {
+/// Scan `src` for files starting at multiples of `align` bytes. `progress` is told the
+/// position every 64 MiB.
+pub fn scan<S: ImageBytes + ?Sized>(
+    src: &S,
+    align: u64,
+    mut on_found: impl FnMut(Found) -> io::Result<()>,
+    mut progress: impl FnMut(u64),
+) -> io::Result<()> {
     let mut w = Window::new(src);
     let total = src.len();
     let mut pos = 0;
+    let mut next_report = 0;
     while pos < total {
+        if pos >= next_report {
+            progress(pos);
+            next_report = pos + (64 << 20);
+        }
         if let Some(found) = identify(&mut w, pos)? {
-            on_found(found);
-            pos = (found.offset + found.len).div_ceil(align).max(1) * align;
+            on_found(found)?;
+            pos = (found.offset + found.len).div_ceil(align) * align;
             pos = pos.max(found.offset + align);
         } else {
             pos += align;
         }
     }
+    progress(total);
     Ok(())
 }
 
 /// Scan and collect everything found.
 pub fn scan_all<S: ImageBytes + ?Sized>(src: &S, align: u64) -> io::Result<Vec<Found>> {
     let mut all = Vec::new();
-    scan(src, align, |f| all.push(f))?;
+    scan(
+        src,
+        align,
+        |f| {
+            all.push(f);
+            Ok(())
+        },
+        |_| {},
+    )?;
     Ok(all)
 }
 
