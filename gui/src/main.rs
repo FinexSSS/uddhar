@@ -422,7 +422,9 @@ mod app {
 
             let rescued = map.total(Status::Finished);
             let elapsed = job.started.elapsed();
-            ui.add(egui::ProgressBar::new(session::rescued_share(&map) as f32).show_percentage());
+            let share = session::rescued_share(&map);
+            // One decimal: rounding 98.98% down to "98%" would under-report what is safe.
+            ui.add(egui::ProgressBar::new(share as f32).text(format!("{:.1}% rescued", share * 100.0)));
             egui::Grid::new("stats").num_columns(4).spacing([28.0, 6.0]).show(ui, |ui| {
                 stat(ui, "Rescued", human(rescued));
                 stat(
