@@ -144,7 +144,7 @@ impl Source for Recorder {
     }
 }
 
-struct Result {
+struct Run {
     name: &'static str,
     image: Vec<u8>,
     rescued: u64,
@@ -152,7 +152,7 @@ struct Result {
 }
 
 /// Sequential 64 KiB reads that give up at the first error, like a plain copy.
-fn stop_at_first_error(card: &Card) -> Result {
+fn stop_at_first_error(card: &Card) -> Run {
     let mut rec = Recorder { card: simulated(card), log: Vec::new() };
     let mut image = vec![0u8; card.data.len()];
     let mut rescued = 0;
@@ -163,11 +163,11 @@ fn stop_at_first_error(card: &Card) -> Result {
         }
         rescued += (end - pos) as u64;
     }
-    Result { name: "Copy that stops at the first error", image, rescued, recorder: rec }
+    Run { name: "Copy that stops at the first error", image, rescued, recorder: rec }
 }
 
 /// Sequential 64 KiB reads; when one fails, read each of its sectors, up to 3 tries each.
-fn retry_every_sector(card: &Card) -> Result {
+fn retry_every_sector(card: &Card) -> Run {
     let mut rec = Recorder { card: simulated(card), log: Vec::new() };
     let mut image = vec![0u8; card.data.len()];
     let mut rescued = 0;
@@ -186,10 +186,10 @@ fn retry_every_sector(card: &Card) -> Result {
             }
         }
     }
-    Result { name: "Copy that retries every bad sector 3 times", image, rescued, recorder: rec }
+    Run { name: "Copy that retries every bad sector 3 times", image, rescued, recorder: rec }
 }
 
-fn with_uddhar(card: &Card, retries: u32) -> Result {
+fn with_uddhar(card: &Card, retries: u32) -> Run {
     let mut rec = Recorder { card: simulated(card), log: Vec::new() };
     let mut image = Vec::new();
     let mut map = Map::new(rec.size());
@@ -197,7 +197,7 @@ fn with_uddhar(card: &Card, retries: u32) -> Result {
     rescue::run(&mut rec, &mut image, &mut map, &options, &mut Quiet).unwrap();
     image.resize(card.data.len(), 0);
     let name = if retries == 0 { "uddhar" } else { "uddhar, 1 retry pass" };
-    Result { name, image, rescued: map.total(Status::Finished), recorder: rec }
+    Run { name, image, rescued: map.total(Status::Finished), recorder: rec }
 }
 
 fn time_to_share(log: &[(Duration, u64)], total: u64, share: f64) -> Duration {
