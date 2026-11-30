@@ -236,14 +236,15 @@ fn main() {
         card.damage.weak.len()
     );
     println!(
-        "| Method | Data rescued | Photos intact / damaged / lost | Videos intact | 99% of its data after | Finished after | Reads of bad sectors |"
+        "| Method | Data rescued | Photos intact / damaged / lost | Videos intact / damaged / lost | 99% of its data after | Finished after | Reads of bad sectors |"
     );
     println!("| --- | ---: | :---: | :---: | ---: | ---: | ---: |");
 
     let runs = [stop_at_first_error(&card), retry_every_sector(&card), with_uddhar(&card, 0), with_uddhar(&card, 1)];
     for r in runs {
         let found = carve::scan_all(r.image.as_slice(), SECTOR).unwrap();
-        let (mut intact, mut damaged, mut lost, mut videos_ok) = (0, 0, 0, 0);
+        let (mut intact, mut damaged, mut lost) = (0, 0, 0);
+        let (mut v_intact, mut v_damaged, mut v_lost) = (0, 0, 0);
         for (offset, bytes, is_video) in &card.files {
             let got = found.iter().find(|f| f.offset == *offset);
             let same = got.is_some_and(|f| {
@@ -251,8 +252,9 @@ fn main() {
                     && &r.image[*offset as usize..*offset as usize + bytes.len()] == bytes.as_slice()
             });
             match (is_video, got.is_some(), same) {
-                (true, _, true) => videos_ok += 1,
-                (true, _, false) => {}
+                (true, _, true) => v_intact += 1,
+                (true, true, false) => v_damaged += 1,
+                (true, false, _) => v_lost += 1,
                 (false, _, true) => intact += 1,
                 (false, true, false) => damaged += 1,
                 (false, false, _) => lost += 1,
@@ -260,7 +262,7 @@ fn main() {
         }
         let card_bytes = card.data.len() as u64;
         println!(
-            "| {} | {:.2}% | {intact} / {damaged} / {lost} | {videos_ok} of {videos} | {} | {} | {} |",
+            "| {} | {:.2}% | {intact} / {damaged} / {lost} | {v_intact} / {v_damaged} / {v_lost} | {} | {} | {} |",
             r.name,
             r.rescued as f64 * 100.0 / card_bytes as f64,
             clock(time_to_share(&r.recorder.log, r.rescued, 0.99)),
