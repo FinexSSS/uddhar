@@ -46,7 +46,7 @@ the job summary.
 
 ## Use
 
-Find the card:
+Find the card (example output):
 
 ```
 > uddhar list
