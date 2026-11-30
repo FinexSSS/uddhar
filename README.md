@@ -13,6 +13,12 @@ It works in two steps:
    needing the card's file system, which is often the first thing to break. A report says
    which recovered files include sectors that could not be read.
 
+![The uddhar app rescuing a simulated failing card: a block map fills green as sectors are read, red where they cannot be](docs/app-rescue.png)
+
+*The desktop app halfway through a rescue: green is read, amber failed in a large read and
+waits to be read sector by sector, red is unreadable. Screenshot taken by CI on a Windows
+runner, rescuing a simulated card.*
+
 ## Results on a simulated failing card
 
 The same worn card rescued four ways. It is 93 MB with 234 JPEG photos and 6 MP4 videos laid
@@ -45,6 +51,29 @@ read that hits a bad sector, 5 s for a read that hangs until it is cancelled
 the job summary.
 
 ## Use
+
+### Desktop app
+
+`uddhar-app.exe` does the whole rescue in one window, for people who would rather not use a
+terminal:
+
+1. **Choose the card.** Cards and USB drives are listed with their size, bus and drive letters;
+   other disks are hidden unless you ask for them.
+2. **Choose a folder** on another drive. The app shows how much space the copy needs and how much
+   is free, and refuses the card itself.
+3. **Start.** A block map fills in as the card is read, with what has been rescued, what is
+   unreadable and the current phase. Stop at any time and start again to continue.
+4. When the imaging ends, the app looks for photos and videos and opens the folder with them.
+
+Windows asks for administrator rights when it starts, because reading a disk directly needs
+them. `uddhar-app.exe --demo` (or the button on the first screen) rescues a simulated failing
+card instead, to see how it works without one.
+
+| Choose | Finished |
+| --- | --- |
+| ![The first screen: choose the card and the folder](docs/app-choose.png) | ![A finished rescue of the simulated card](docs/app-done.png) |
+
+### Command line
 
 Find the card (example output):
 
@@ -133,14 +162,16 @@ own end marker.
 - Data that was overwritten, or erased by the card itself after a delete, cannot come back.
 - A card that is not detected at all usually has a dead controller and needs a recovery lab.
 - Tested in CI on Windows and Linux with simulated failing cards and image files, and with the
-  real raw-read code path on Windows. It has not yet been tested on a physically failing card.
+  real raw-read code path on Windows; CI also runs the desktop app and screenshots it. It has not
+  yet been tested on a physically failing card.
 
 ## Build
 
 Needs Rust 1.85 or newer.
 
 ```
-cargo build --release          # target/release/uddhar.exe
+cargo build --release                # target/release/uddhar.exe (command line)
+cargo build --release -p uddhar-gui  # target/release/uddhar-app.exe (desktop app, Windows)
 cargo test
 cargo run --release --example failing_card
 ```
