@@ -8,3 +8,5 @@ pub mod device;
 pub mod mapfile;
 pub mod rescue;
 pub mod sim;
+
+pub mod carve;
