@@ -306,8 +306,7 @@ fn bmff<S: ImageBytes + ?Sized>(w: &mut Window<S>, start: u64) -> io::Result<Opt
     let total = w.total();
     let mut pos = start;
     let (mut has_media, mut has_index) = (false, false);
-    loop {
-        let (Some(size32), Some(kind4)) = (w.be_u32(pos)?, w.array::<4>(pos + 4)?) else { break };
+    while let (Some(size32), Some(kind4)) = (w.be_u32(pos)?, w.array::<4>(pos + 4)?) {
         if !TOP_LEVEL_BOXES.contains(&&kind4) {
             break;
         }
