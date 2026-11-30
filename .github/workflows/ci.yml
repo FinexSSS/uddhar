@@ -22,3 +22,6 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --all-targets --locked
+      - name: Compare rescue methods on a simulated failing card
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo run --release --locked --example failing_card | tee -a "$GITHUB_STEP_SUMMARY"
